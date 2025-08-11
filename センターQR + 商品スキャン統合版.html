@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>センターQR + 商品スキャン</title>
+<script src="https://unpkg.com/html5-qrcode"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/quagga/0.12.1/quagga.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@2/dist/tesseract.min.js"></script>
+<style>
+  body { font-family: sans-serif; text-align: center; }
+  video { width: 100%; max-width: 400px; }
+  .info { margin-top: 10px; font-size: 14px; white-space: pre-line; }
+  #center-reader { margin: 10px auto; width: 300px; }
+</style>
+</head>
+<body>
+<h1>センターQR → 商品スキャン</h1>
+
+<!-- センターQR読み取り -->
+<button onclick="startCenterScan()">センターQR読み取り開始</button>
+<div id="centerInfo" class="info">センター未選択</div>
+<div id="center-reader"></div>
+
+<hr>
+<!-- 商品スキャン -->
+<button onclick="startProductScan()">商品スキャン開始</button>
+<video id="video" autoplay></video>
+<div id="result" class="info"></div>
+
+<script>
+let centerID = null;
+
+// センターQR読み取り
+function startCenterScan() {
+  const html5QrCode = new Html5Qrcode("center-reader");
+  html5QrCode.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: 250 },
+    (decodedText) => {
+      centerID = decodedText;
+      document.getElementById("centerInfo").innerText = `現在のセンター: ${centerID}`;
+      html5QrCode.stop();
+    },
+    (error) => {
+      console.warn(error);
+    }
+  );
+}
+
+// 商品スキャン開始
+function startProductScan() {
+  if (!centerID) {
+    alert("先にセンターQRを読み取ってください");
+    return;
+  }
+
+  Quagga.init({
+    inputStream: {
+      name: "Live",
+      type: "LiveStream",
+      target: document.querySelector('#video'),
+    },
+    decoder: {
+      readers: ["ean_reader", "code128_reader"]
+    }
+  }, function(err) {
+    if (err) { console.error(err); return; }
+    Quagga.start();
+  });
+
+  Quagga.onDetected(function(data) {
+    const janCode = data.codeResult.code;
+    Quagga.stop();
+    document.getElementById("result").innerText = `JAN: ${janCode}\nOCR中...`;
+    extractKP47(janCode);
+  });
+}
+
+// KP47抽出
+function extractKP47(jan) {
+  const video = document.querySelector('#video');
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0);
+
+  Tesseract.recognize(canvas, 'eng').then(({ data: { text } }) => {
+    const match = text.match(/KP\d{2}/);
+    const kpCode = match ? match[0] : "不明";
+    document.getElementById("result").innerText = `センター: ${centerID}\nJAN: ${jan}\nロット: ${kpCode}`;
+    saveData(centerID, jan, kpCode);
+  });
+}
+
+// データ保存（デモ用: コンソール出力）
+function saveData(center, jan, kp) {
+  console.log({
+    center: center,
+    jan: jan,
+    kp47: kp,
+    timestamp: new Date().toISOString()
+  });
+  alert("データ保存: コンソールを確認してください");
+}
+</script>
+
+</body>
+</html>
